@@ -149,31 +149,60 @@ class InputController(
         e.getAxisValue(MotionEvent.AXIS_TILT, i).toDouble() to
             e.getAxisValue(MotionEvent.AXIS_ORIENTATION, i).toDouble()
 
+    // ------------------------------------------------------------- pen buttons
+    // Web penengine.ts runs ONE edge-detect + pattern machine over every pen
+    // event — hover AND contact — firing press/double patterns immediately and
+    // the long pattern after 650 ms. Hover-only edge detection lost two web
+    // behaviors: barrel pressed WHILE WRITING (S Pen button mid-stroke, bound
+    // to pressWriting) and long-press actions entirely. This is the port.
+    private var lastButtons = 0
+    private val btnLongTimers = HashMap<com.nanote.core.engine.PenEngine.Trigger, Runnable>()
+
+    private fun scheduleBtnLong(trig: com.nanote.core.engine.PenEngine.Trigger, writing: Boolean) {
+        cancelBtnLong(trig)
+        val r = Runnable {
+            btnLongTimers.remove(trig)
+            val act = vm.penEngine.onTriggerLong(trig, now(), writing)
+            if (act != PenAction.NONE) runPenAction(act)
+        }
+        btnLongTimers[trig] = r
+        handler.postDelayed(r, com.nanote.core.engine.PenEngine.LONG_MS)
+    }
+
+    private fun cancelBtnLong(trig: com.nanote.core.engine.PenEngine.Trigger) {
+        btnLongTimers.remove(trig)?.let { handler.removeCallbacks(it) }
+    }
+
+    private fun handleButtons(b: Int, t: Long, writing: Boolean) {
+        for (trig in com.nanote.core.engine.PenEngine.Trigger.entries) {
+            if (trig == com.nanote.core.engine.PenEngine.Trigger.ERASER) continue // TOOL_TYPE_ERASER → momentary eraser (port convention)
+            val bit = when (trig) {
+                com.nanote.core.engine.PenEngine.Trigger.BARREL -> com.nanote.core.engine.PenEngine.BTN_BARREL
+                com.nanote.core.engine.PenEngine.Trigger.BARREL2 -> com.nanote.core.engine.PenEngine.BTN_BARREL2
+                else -> continue
+            }
+            val pressed = (b and bit) != 0
+            val was = (lastButtons and bit) != 0
+            if (pressed && !was) {
+                val act = vm.penEngine.onTriggerDown(trig, t, writing)
+                if (act != PenAction.NONE) runPenAction(act)
+                scheduleBtnLong(trig, writing)
+            } else if (!pressed && was) {
+                vm.penEngine.onTriggerUp(trig)
+                cancelBtnLong(trig)
+            }
+        }
+        lastButtons = b
+    }
+
     // ------------------------------------------------------------- hover feeds rejection only (no cursor ring)
-    private var lastHoverButtons = 0
 
     fun onHover(e: MotionEvent) {
         val i = e.actionIndex
         val p = e.getPressure(i).toDouble()
-        val st = e.buttonState
-        // barrel/barrel2 transitions during hover → pattern machine (edge-triggered)
         val t = now()
         val b = buttons(e)
-        if (b and com.nanote.core.engine.PenEngine.BTN_BARREL != 0 && lastHoverButtons and com.nanote.core.engine.PenEngine.BTN_BARREL == 0) {
-            val act = vm.penEngine.onTriggerDown(com.nanote.core.engine.PenEngine.Trigger.BARREL, t, writing = false)
-            runPenAction(act)
-        }
-        if (b and com.nanote.core.engine.PenEngine.BTN_BARREL == 0 && lastHoverButtons and com.nanote.core.engine.PenEngine.BTN_BARREL != 0) {
-            vm.penEngine.onTriggerUp(com.nanote.core.engine.PenEngine.Trigger.BARREL)
-        }
-        if (b and com.nanote.core.engine.PenEngine.BTN_BARREL2 != 0 && lastHoverButtons and com.nanote.core.engine.PenEngine.BTN_BARREL2 == 0) {
-            val act = vm.penEngine.onTriggerDown(com.nanote.core.engine.PenEngine.Trigger.BARREL2, t, writing = false)
-            runPenAction(act)
-        }
-        if (b and com.nanote.core.engine.PenEngine.BTN_BARREL2 == 0 && lastHoverButtons and com.nanote.core.engine.PenEngine.BTN_BARREL2 != 0) {
-            vm.penEngine.onTriggerUp(com.nanote.core.engine.PenEngine.Trigger.BARREL2)
-        }
-        lastHoverButtons = b
+        handleButtons(b, t, writing = false)
         vm.penEngine.observe(p, b, tilt(e, i).first, tilt(e, i).second, t)
         vm.palmGate.onPenEvent(down = false, pressure = p, t)
     }
@@ -198,6 +227,7 @@ class InputController(
         if (type == PType.PEN || type == PType.ERASER_TOOL) {
             val p = e.getPressure(i).toDouble()
             vm.palmGate.onPenEvent(down = true, pressure = p, t)
+            handleButtons(buttons(e), t, writing = true)
             vm.penEngine.observe(p, buttons(e), tilt(e, i).first, tilt(e, i).second, t)
             vm.penEngine.onTipDown(t)
             if (type == PType.ERASER_TOOL) holdMomentaryTool(EditorTool.ERASER)
@@ -205,7 +235,7 @@ class InputController(
             // pen-tip double-tap → bound action
             if (t - pendingTapAt < C.DBLTAP_GAP_MS && hypot(x - pendingTapX, y - pendingTapY) * pxToCss < C.DBLTAP_DIST_PX) {
                 pendingTapAt = 0
-                runPenAction(vm.settings.value.penShortcuts.doubleTap)
+                if (vm.settings.value.penShortcutsOn) runPenAction(vm.settings.value.penShortcuts.doubleTap)
                 mode = Mode.NONE
                 return
             }
@@ -317,6 +347,7 @@ class InputController(
                     e.getHistoricalPressure(i, h).toDouble(), t,
                 )
             }
+            if (type == PType.PEN) handleButtons(buttons(e), t, writing = true)
             sample(tr, e.getX(i).toDouble(), e.getY(i).toDouble(), e.getPressure(i).toDouble(), t)
             tr.x = e.getX(i).toDouble()
             tr.y = e.getY(i).toDouble()
@@ -408,6 +439,7 @@ class InputController(
         if (type == PType.PEN || type == PType.ERASER_TOOL) {
             val p = e.getPressure(i).toDouble()
             vm.palmGate.onPenUp(t)
+            handleButtons(buttons(e), t, writing = false) // release edges; barrel still held keeps its timers
             vm.penEngine.observe(p, buttons(e), tilt(e, i).first, tilt(e, i).second, t)
             vm.penEngine.onTipUp()
             restoreMomentaryTool()
