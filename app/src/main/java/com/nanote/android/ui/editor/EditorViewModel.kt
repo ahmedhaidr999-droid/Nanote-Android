@@ -257,7 +257,10 @@ class EditorViewModel(app: Application, val notebookId: String) : AndroidViewMod
     fun redo() {
         val c = redoStack.removeLastOrNull() ?: return
         c.run()
-        _activePageId.value?.let { markDirty(it) }
+        // Cmds don't record which pages they touched; a redo performed after
+        // switching pages would otherwise restore elements into an in-memory
+        // doc that is never scheduled for save (silent loss on exit).
+        markDirtyAfterUndo(c)
         bump()
     }
 

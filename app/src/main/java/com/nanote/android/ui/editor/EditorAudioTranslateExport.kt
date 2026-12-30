@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -217,6 +218,39 @@ internal fun AudioPanel(editor: EditorViewModel, onDismiss: () -> Unit) {
     var playingId by remember { mutableStateOf<String?>(null) }
     val recorder = remember { arrayOf<MediaRecorder?>(null) }
 
+    // stop the recorder and commit the take — shared by the stop button and by
+    // panel disposal (leaving the editor mid-recording must finalize the file,
+    // like the web finalize-on-unload; otherwise the MediaRecorder native
+    // instance leaks and the take is lost)
+    fun stopAndCommit() {
+        val mr = recorder[0] ?: return
+        recorder[0] = null
+        recording = false
+        val dur = System.currentTimeMillis() - recT0
+        val ar = editor.activeRecording.value ?: run { try { mr.stop() } catch (e: Exception) {}; mr.release(); return }
+        editor.activeRecording.value = null
+        try { mr.stop() } catch (e: Exception) {}
+        mr.release()
+        if (dur < 400) { File(ctx.filesDir, "blobs/${ar.first}").delete(); return }
+        editor.viewModelLaunch {
+            val f = File(ctx.filesDir, "blobs/${ar.first}")
+            val row = RecordingRow(
+                id = ar.first, pageId = active.id, notebookId = editor.notebook.value?.id ?: "",
+                title = live.t("audio.newTake", "Take", "تسجيل") + " " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ar.second)),
+                mimeType = "audio/mp4", durationMs = dur, sizeBytes = f.length(),
+                createdAt = ar.second,
+            )
+            editor.db.recordingDao().upsert(com.nanote.android.data.db.RecordingEntity.from(row))
+            editor.flushSaves() // persist sync map with the doc
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            player?.release()
+            stopAndCommit()
+        }
+    }
+
     val recordings by produceState(emptyList<RecordingRow>(), active.id, recording) {
         value = editor.db.recordingDao().forPage(active.id).map { it.toRow() }
     }
@@ -260,25 +294,7 @@ internal fun AudioPanel(editor: EditorViewModel, onDismiss: () -> Unit) {
                                 mr.release()
                             }
                         } else {
-                            val mr = recorder[0] ?: return@IconButton
-                            try { mr.stop() } catch (e: Exception) {}
-                            mr.release()
-                            recorder[0] = null
-                            recording = false
-                            val dur = System.currentTimeMillis() - recT0
-                            val (recId, startedAt) = editor.activeRecording.value ?: return@IconButton
-                            editor.activeRecording.value = null
-                            editor.viewModelLaunch {
-                                val f = File(ctx.filesDir, "blobs/$recId")
-                                val row = RecordingRow(
-                                    id = recId, pageId = active.id, notebookId = editor.notebook.value?.id ?: "",
-                                    title = live.t("audio.newTake", "Take", "تسجيل") + " " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(startedAt)),
-                                    mimeType = "audio/mp4", durationMs = dur, sizeBytes = f.length(),
-                                    createdAt = startedAt,
-                                )
-                                editor.db.recordingDao().upsert(com.nanote.android.data.db.RecordingEntity.from(row))
-                                editor.flushSaves() // persist sync map with the doc
-                            }
+                            stopAndCommit()
                         }
                     }) {
                         Icon(
