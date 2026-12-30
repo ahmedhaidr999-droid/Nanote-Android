@@ -556,20 +556,35 @@ class InputController(
         val r = vm.eraser.value.second / 2 / vm.vp.value.scale
         val doc = vm.docOf(pageId)
         var changed = false
-        for (el in doc.elements) {
-            if (el.id in eraseHits) continue
-            val hitIt = when (el) {
-                is StrokeEl -> Geom.strokeIntersectsCircle(el.points, wx, localY, r + el.width / 2)
-                is com.nanote.core.model.TextEl -> Geom.boxIntersectsCircle(
-                    Geom.Box(el.x, el.y, vm.measureTextW(el), vm.measureTextH(el)), wx, localY, r)
-                is com.nanote.core.model.ShapeEl -> Geom.boxIntersectsCircle(Geom.elementBBox(el), wx, localY, r)
-                is com.nanote.core.model.ImageEl -> Geom.boxIntersectsCircle(Geom.Box(el.x, el.y, el.w, el.h), wx, localY, r)
-            }
-            if (hitIt) {
-                eraseHits.add(el.id)
-                changed = true
+        fun testAt(x: Double, y: Double) {
+            for (el in doc.elements) {
+                if (el.id in eraseHits) continue
+                // web InkSurface: strokeIntersectsCircle(el, x, y, r) — the disc radius is
+                // NOT inflated by the stroke width (geometry.ts distToStroke is the pure
+                // centerline distance), so we match that exactly.
+                val hitIt = when (el) {
+                    is StrokeEl -> Geom.strokeIntersectsCircle(el.points, x, y, r)
+                    is com.nanote.core.model.TextEl -> Geom.boxIntersectsCircle(
+                        Geom.Box(el.x, el.y, vm.measureTextW(el), vm.measureTextH(el)), x, y, r)
+                    is com.nanote.core.model.ShapeEl -> Geom.boxIntersectsCircle(Geom.elementBBox(el), x, y, r)
+                    is com.nanote.core.model.ImageEl -> Geom.boxIntersectsCircle(Geom.Box(el.x, el.y, el.w, el.h), x, y, r)
+                }
+                if (hitIt) {
+                    eraseHits.add(el.id)
+                    changed = true
+                }
             }
         }
+        // web samples the segment the disc just travelled in ~r steps (capped at 47)
+        // so a fast swipe never skips strokes between two consecutive events.
+        val d = hypot(wx - eraseWX, localY - eraseLocalY)
+        val steps = 1 + minOf(47, (d / maxOf(r, 0.5)).toInt())
+        for (i in 1..steps) {
+            val t = i.toDouble() / steps
+            testAt(eraseWX + (wx - eraseWX) * t, eraseLocalY + (localY - eraseLocalY) * t)
+        }
+        eraseWX = wx
+        eraseLocalY = localY
         if (changed) vm.setHidden(eraseHits + vm.hiddenIds.value)
     }
 

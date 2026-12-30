@@ -307,7 +307,7 @@ object PageRenderer {
         }
     }
 
-    private fun fontFamily(id: String): Typeface =
+    internal fun fontFamily(id: String): Typeface =
         when (TextFonts.of(id).androidFamily) {
             "serif" -> Typeface.SERIF
             "monospace" -> Typeface.MONOSPACE

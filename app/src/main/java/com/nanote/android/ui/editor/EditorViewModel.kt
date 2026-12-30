@@ -461,8 +461,23 @@ class EditorViewModel(app: Application, val notebookId: String) : AndroidViewMod
     }
 
     // ---------------------------------------------------------------- text metrics (approximate; renderer uses real Paint)
-    fun measureTextW(t: TextEl): Double =
-        t.text.split("\n").maxOfOrNull { it.length }?.times(t.size * 0.55) ?: t.w
+    private val textMeasurePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+    /** Real glyph metrics (web geometry.ts measures with a canvas 2D context) —
+     *  a char-count × 0.55 estimate is wrong for Arabic and bold text, and this
+     *  width feeds eraser hit-tests, lasso selection and the selection box. */
+    fun measureTextW(t: TextEl): Double {
+        if (t.text.isBlank()) return maxOf(t.w, t.size * 0.4)
+        textMeasurePaint.textSize = t.size.toFloat()
+        textMeasurePaint.typeface = com.nanote.android.ui.editor.PageRenderer.fontFamily(t.fontId).let {
+            android.graphics.Typeface.create(it, if (t.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+        var w = 0.0
+        for (ln in t.text.split("\n")) {
+            w = maxOf(w, textMeasurePaint.measureText(if (ln.isEmpty()) " " else ln).toDouble())
+        }
+        return maxOf(w, t.size * 0.4) // web: Math.max(w, el.size * 0.4) floor
+    }
 
     fun measureTextH(t: TextEl): Double {
         val lines = t.text.count { it == '\n' } + 1
