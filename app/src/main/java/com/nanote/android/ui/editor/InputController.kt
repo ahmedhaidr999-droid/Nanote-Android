@@ -203,7 +203,7 @@ class InputController(
             if (type == PType.ERASER_TOOL) holdMomentaryTool(EditorTool.ERASER)
 
             // pen-tip double-tap → bound action
-            if (t - pendingTapAt < C.DBLTAP_GAP_MS && hypot(x - pendingTapX, y - pendingTapY) < C.DBLTAP_DIST_PX) {
+            if (t - pendingTapAt < C.DBLTAP_GAP_MS && hypot(x - pendingTapX, y - pendingTapY) * pxToCss < C.DBLTAP_DIST_PX) {
                 pendingTapAt = 0
                 runPenAction(vm.settings.value.penShortcuts.doubleTap)
                 mode = Mode.NONE
@@ -226,7 +226,7 @@ class InputController(
             val list = pointers.values.toList()
             val (a, b) = list[0] to list[1]
             pinchD0 = hypot(a.x - b.x, a.y - b.y)
-            if (pinchD0 > 10) {
+            if (pinchD0 * pxToCss > 10) { // web gate is CSS px
                 pinchScale0 = vm.vp.value.scale
                 pinchMid0X = (a.x + b.x) / 2
                 pinchMid0Y = (a.y + b.y) / 2
@@ -341,13 +341,13 @@ class InputController(
                     val d = hypot(ax - bx, ay - by)
                     val midX = (ax + bx) / 2
                     val midY = (ay + by) / 2
-                    if (d > 10 && pinchD0 > 10) {
+                    if (d * pxToCss > 10 && pinchD0 * pxToCss > 10) { // web gates are CSS px
                         val v = vm.vp.value
                         val w0x = (pinchMid0X - v.tx) / pinchScale0
                         val w0y = (pinchMid0Y - v.ty) / pinchScale0
                         val scale = vm.clampScale(pinchScale0 * d / pinchD0)
                         vm.setVp(scale, midX - w0x * scale, midY - w0y * scale)
-                        if (abs(d - pinchD0) > 6 || hypot(midX - pinchMid0X, midY - pinchMid0Y) > 8) pinchMoved = true
+                        if (abs(d - pinchD0) * pxToCss > 6 || hypot(midX - pinchMid0X, midY - pinchMid0Y) * pxToCss > 8) pinchMoved = true
                     }
                 }
             }
@@ -391,7 +391,7 @@ class InputController(
             }
             else -> {}
         }
-        if (textHoldScheduled && hypot(x - textHoldLastX, y - textHoldLastY) > C.TEXT_SLOP_TOUCH) {
+        if (textHoldScheduled && hypot(x - textHoldLastX, y - textHoldLastY) * pxToCss > C.TEXT_SLOP_TOUCH) {
             cancelTextHold()
         }
     }
@@ -433,9 +433,9 @@ class InputController(
         }
         cancelTextHold()
 
-        val quick = hypot(upX - downX, upY - downY) < C.QUICK_TAP_PX && t - downT < C.QUICK_TAP_MS
+        val quick = hypot(upX - downX, upY - downY) * pxToCss < C.QUICK_TAP_PX && t - downT < C.QUICK_TAP_MS
         if (quick && type == PType.FINGER) {
-            if (t - lastTapT < C.FINGER_DBLTAP_MS && hypot(upX - lastTapX, upY - lastTapY) < C.FINGER_DBLTAP_PX) {
+            if (t - lastTapT < C.FINGER_DBLTAP_MS && hypot(upX - lastTapX, upY - lastTapY) * pxToCss < C.FINGER_DBLTAP_PX) {
                 lastTapT = 0
                 runFingerAction(vm.settings.value.fingerGestures.doubleTap)
             } else {
