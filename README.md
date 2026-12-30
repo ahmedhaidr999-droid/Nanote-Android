@@ -108,6 +108,19 @@ scripts/                   generators (i18n from web dictionaries, offline
 .github/workflows/android.yml
 ```
 
+## Web-parity roadmap
+
+Everything else from Web v1.9.1 is ported; these are the deliberate
+deferrals (the `:core` engine is built so each slots in without touching
+storage):
+
+- shape draw-and-hold recognition (web `shapedetect.ts`) — explicit shape
+  drawing works; the hold-to-recognize gesture is next
+- ruler overlay
+- sticker picker (web `stickers.ts` — images behave identically already)
+- langpack downloads (offline translation beyond the built-in AR↔EN)
+- split workspace
+
 ## Lineage
 
 Migrated from `Nanote-Web` v1.9.1 — every feature area maps 1:1 to the web app:
