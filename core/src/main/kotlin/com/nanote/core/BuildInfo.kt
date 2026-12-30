@@ -6,7 +6,7 @@ package com.nanote.core
  */
 object BuildInfo {
     const val APP_NAME = "Nanote"
-    const val APP_VERSION = "2.0.1"
+    const val APP_VERSION = "2.0.2"
 
     /** Web app version this native port was migrated from. */
     const val WEB_BASE_VERSION = "1.9.1"
