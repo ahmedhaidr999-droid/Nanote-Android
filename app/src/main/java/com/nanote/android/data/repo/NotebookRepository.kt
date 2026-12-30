@@ -111,6 +111,9 @@ class NotebookRepository(
         if (siblings.size <= 1) return false
         val idx = p.pageIndex
         val recs = db.recordingDao().forPage(pageId)
+        // web store.deletePage GCs the page's background/template images
+        p.backgroundImageId?.let { blobs.delete(it) }
+        p.customTemplateImageId?.let { blobs.delete(it) }
         pages.delete(pageId)
         pages.deleteDocs(listOf(pageId))
         pages.deleteThumbs(listOf(pageId))

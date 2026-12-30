@@ -307,6 +307,13 @@ class LibraryRepository(private val db: NanoteDatabase, private val blobs: com.n
             e.coverCustomId?.let { blobs.delete(it) }
             e.pdfOriginalId?.let { blobs.delete(it) }
         }
+        // web purgeTrash also GCs page background/template images (idb.ts)
+        for (pid in pageIds) {
+            pages.byId(pid)?.let { p ->
+                p.backgroundImageId?.let { blobs.delete(it) }
+                p.customTemplateImageId?.let { blobs.delete(it) }
+            }
+        }
         val recs = pageIds.flatMap { pid -> db.recordingDao().forPage(pid) }
         pages.deleteFor(ids)
         pages.deleteDocsFor(ids)
@@ -399,6 +406,7 @@ class LibraryRepository(private val db: NanoteDatabase, private val blobs: com.n
         tabs.wipe(); folders.wipe(); notebooks.wipe(); pages.wipe()
         pages.wipeDocs(); pages.wipeThumbs(); pages.wipePdfText(); pages.wipeNbPreviews()
         db.recordingDao().wipe(); tags.wipe(); db.imageDao().wipe(); db.metaDao().wipe(); db.quarantineDao().wipe()
+        blobs.wipe() // web wipeAllData clears the images+audio stores; files are our counterpart
     }
 
     // raw batch restore helpers (backup)
