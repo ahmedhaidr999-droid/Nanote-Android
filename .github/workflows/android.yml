@@ -19,9 +19,6 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Engine unit tests (:core)
         run: ./gradlew :core:test --console=plain
 
@@ -56,9 +53,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
 
       - name: Assemble APK
         run: ./gradlew :app:assembleDebug --console=plain
