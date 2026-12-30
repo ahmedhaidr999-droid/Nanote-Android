@@ -95,9 +95,10 @@ app/
     library/               tabs, nested folders, notebooks, tags, search,
                            trash, 4 view modes, sorting, filters, multi-select
     editor/                ink canvas, tool rail, input controller (palm
-                           rejection), pen & input sheet, pages manager,
-                           audio notes (ink-synced), translate popup, PDF text
-                           selection, PNG/PDF export & share
+                           rejection), pen & input sheet, pages manager, image
+                           insertion from gallery, audio notes (ink-synced),
+                           translate popup, PDF text selection, PNG/PDF export
+                           & share
     create/                new-notebook flow (covers, templates, page size)
     settings/              full settings (appearance, writing, translation,
                            data/backup, about)

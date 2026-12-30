@@ -165,21 +165,7 @@ internal fun ToolRail(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                // ruler toggle
-                val ruler by editor.rulerVisible.collectAsState()
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (ruler) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .clickable { editor.rulerVisible.value = !ruler }
-                        .padding(6.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Straighten, null,
-                        tint = if (ruler) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                // (ruler overlay is on the v2.1 roadmap — web parity list in README)
             }
         }
     }

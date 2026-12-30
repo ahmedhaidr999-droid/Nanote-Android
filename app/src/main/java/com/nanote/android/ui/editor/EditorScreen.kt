@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
@@ -165,13 +167,71 @@ fun EditorScreen(vm: AppViewModel, notebookId: String) {
     var textSel by remember { mutableStateOf<TextSelState?>(null) }
     var busyMessage by remember { mutableStateOf<String?>(null) }
 
+    var showImagePicker by remember { mutableStateOf(false) }
+    var canvasW by remember { mutableStateOf(0) }
+    var canvasH by remember { mutableStateOf(0) }
+
     val controller = remember(notebookId) {
         InputController(
             vm = editor,
             onTextPick = { page, x, y -> onPdfTextPick(editor, page, x, y) { sel -> textSel = sel } },
-            onQuickExport = { /* quick export current page PNG */ },
+            onQuickExport = { showImagePicker = true },
             onToggleToolbar = { toolbarHidden = !toolbarHidden },
         )
+    }
+
+    // image insertion (web imageInsert.ts): gallery pick → blob store → ImageEl at view center
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        editor.viewModelLaunch {
+            try {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.readBytes()
+                } ?: return@viewModelLaunch
+                if (bytes.size > 20 * 1024 * 1024) return@viewModelLaunch // web: 20 MB cap
+                var bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val raw = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+                    // downscale to <=1600 px long edge (web images.ts cap)
+                    val long = maxOf(raw.width, raw.height)
+                    if (long > 1600) {
+                        val sc = 1600.0 / long
+                        android.graphics.Bitmap.createScaledBitmap(raw, (raw.width * sc).toInt(), (raw.height * sc).toInt(), true)
+                    } else raw
+                } ?: return@viewModelLaunch
+                val meta = editor.blobs.saveImageBytes(
+                    com.nanote.android.data.blob.BlobStore.encodePng(bmp, 1600), bmp.width, bmp.height, "image.png",
+                )
+                val page = editor.activePage() ?: run { bmp.recycle(); return@viewModelLaunch }
+                val pw = com.nanote.core.model.PageSizes.of(
+                    editor.notebook.value?.pageSize ?: com.nanote.core.model.PageSizeId.A4P
+                ).w
+                val w = (pw * 0.5).coerceAtLeast(24.0) // web: Math.max(24, pageW * 0.5)
+                val h = w * bmp.height / maxOf(1, bmp.width)
+                // viewport center -> world -> ACTIVE page-local y (web imageInsert.ts:
+                // the element must land where the user is looking, not off-page)
+                val v = editor.vp.value
+                val wx = (canvasW / 2 - v.tx) / v.scale
+                val wy = (canvasH / 2 - v.ty) / v.scale
+                val l = editor.layout()
+                val idx = editor.pages.value.indexOfFirst { it.id == page.id }
+                val top = if (idx >= 0) l.offsets[idx] else 0.0
+                val el = com.nanote.core.model.ImageEl(
+                    id = com.nanote.core.util.Uid.uid(),
+                    x = wx - w / 2, y = wy - top - h / 2,
+                    w = w, h = h, imageId = meta.id, rotation = 0.0, z = 0.0,
+                )
+                editor.ensureDoc(page.id)
+                editor.addElements(page.id, listOf(el), "image")
+                // web selects the fresh element so its handles appear immediately;
+                // Android shows the selection action bar for it
+                editor.setSelection(EditorViewModel.Selection(page.id, listOf(el.id)))
+                bmp.recycle()
+            } catch (e: Exception) {
+            }
+        }
+    }
+    LaunchedEffect(showImagePicker) {
+        if (showImagePicker) { showImagePicker = false; imagePicker.launch("image/*") }
     }
 
     // flush saves on exit
@@ -238,12 +298,16 @@ fun EditorScreen(vm: AppViewModel, notebookId: String) {
                     IconButton(onClick = { showTranslate = "" }) { Icon(Icons.Filled.Translate, null) }
                     IconButton(onClick = { showAudio = !showAudio }) { Icon(Icons.Filled.Mic, null) }
                     IconButton(onClick = { showInputSheet = true }) { Icon(Icons.Filled.Tune, null) }
+                    IconButton(onClick = { showImagePicker = true }) { Icon(Icons.Filled.AddPhotoAlternate, null) }
                     ExportMenu(editor = editor, vm = vm)
                 }
             }
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .onSizeChanged { canvasW = it.width; canvasH = it.height }
+        ) {
             // ------------------------------------------------------ canvas (renders pages)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 revision // observe for invalidation

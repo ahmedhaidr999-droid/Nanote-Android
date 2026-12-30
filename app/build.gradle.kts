@@ -17,8 +17,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // versionCode convention (same as Nanote-Web): X*10000 + Y*100 + Z
-        versionCode = 20000
-        versionName = "2.0.0"
+        versionCode = 20001
+        versionName = "2.0.1"
     }
 
     buildTypes {
